@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>360° パノラマ (Equirectangular) → キューブマップ変換ツール</title>
+    <style>
+        :root {
+            --bg-color: #0f172a;
+            --card-bg: #1e293b;
+            --accent-color: #38bdf8;
+            --accent-hover: #0284c7;
+            --text-color: #f8fafc;
+            --text-muted: #94a3b8;
+            --border-color: #334155;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            line-height: 1.6;
+            padding: 2rem 1rem;
+            min-height: 100vh;
+        }
+
+        .container {
+            max-width: 1000px;
+            margin: 0 auto;
+        }
+
+        header {
+            text-align: center;
+            margin-bottom: 2.5rem;
+        }
+
+        header h1 {
+            font-size: 1.8rem;
+            margin-bottom: 0.5rem;
+            color: var(--text-color);
+        }
+
+        header p {
+            color: var(--text-muted);
+            font-size: 0.95rem;
+        }
+
+        .card {
+            background-color: var(--card-bg);
+            border-radius: 12px;
+            padding: 2rem;
+            border: 1px solid var(--border-color);
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3);
+            margin-bottom: 2rem;
+        }
+
+        .drop-zone {
+            border: 2px dashed var(--border-color);
+            border-radius: 8px;
+            padding: 2.5rem 1.5rem;
+            text-align: center;
+            cursor: pointer;
+            transition: border-color 0.2s, background-color 0.2s;
+            background-color: rgba(255, 255, 255, 0.02);
+            position: relative;
+        }
+
+        .drop-zone:hover, .drop-zone.dragover {
+            border-color: var(--accent-color);
+            background-color: rgba(56, 189, 248, 0.05);
+        }
+
+        .drop-zone input[type="file"] {
+            display: none;
+        }
+
+        /* 画像選択プレビュー用スタイル */
+        .preview-container {
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            gap: 1rem;
+        }
+
+        .preview-thumbnail {
+            max-width: 100%;
+            max-height: 180px;
+            border-radius: 6px;
+            border: 1px solid var(--border-color);
+            object-fit: contain;
+        }
+
+        .file-info {
+            font-size: 0.9rem;
+            color: var(--text-color);
+        }
+
+        .file-info span {
+            color: var(--text-muted);
+            font-size: 0.85rem;
+            display: block;
+        }
+
+        .controls {
+            margin-top: 1.5rem;
+        }
+
+        .btn {
+            background-color: var(--accent-color);
+            color: #0f172a;
+            border: none;
+            padding: 0.85rem 1.5rem;
+            font-size: 1rem;
+            font-weight: 700;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: background-color 0.2s;
+            width: 100%;
+        }
+
+        .btn:hover {
+            background-color: var(--accent-hover);
+        }
+
+        .btn:disabled {
+            background-color: var(--border-color);
+            color: var(--text-muted);
+            cursor: not-allowed;
+        }
+
+        .progress-bar {
+            width: 100%;
+            height: 8px;
+            background-color: var(--border-color);
+            border-radius: 4px;
+            overflow: hidden;
+            margin-top: 1.5rem;
+            display: none;
+        }
+
+        .progress-fill {
+            height: 100%;
+            background-color: var(--accent-color);
+            width: 0%;
+            transition: width 0.1s ease;
+        }
+
+        .status-text {
+            text-align: center;
+            font-size: 0.875rem;
+            color: var(--text-muted);
+            margin-top: 0.5rem;
+        }
+
+        .results-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+            gap: 1.5rem;
+            margin-top: 2rem;
+        }
+
+        .face-card {
+            background-color: var(--bg-color);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .face-card canvas {
+            width: 100%;
+            height: auto;
+            aspect-ratio: 1;
+            background-color: #000;
+            display: block;
+        }
+
+        .face-info {
+            padding: 0.75rem 1rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background-color: rgba(255, 255, 255, 0.03);
+        }
+
+        .face-title {
+            font-weight: 600;
+            font-size: 0.9rem;
+        }
+
+        .download-btn {
+            background: none;
+            border: 1px solid var(--accent-color);
+            color: var(--accent-color);
+            padding: 0.25rem 0.75rem;
+            border-radius: 4px;
+            font-size: 0.8rem;
+            cursor: pointer;
+            text-decoration: none;
+            transition: all 0.2s;
+        }
+
+        .download-btn:hover {
+            background-color: var(--accent-color);
+            color: #0f172a;
+        }
+
+        #preview-section {
+            display: none;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <header>
+        <h1>360° パノラマ → キューブマップ変換ツール</h1>
+        <p>正距円筒図法 (Equirectangular) 画像をブラウザ上で処理し、立方体6面画像に切り出します。</p>
+    </header>
+
+    <div class="card">
+        <div class="drop-zone" id="drop-zone">
+            <div id="drop-prompt">
+                <p style="font-weight: 600; font-size: 1.05rem;">パノラマ画像をドラッグ＆ドロップ</p>
+                <p style="font-size: 0.85rem; color: var(--text-muted); margin-top: 0.3rem;">またはクリックしてファイルを選択</p>
+            </div>
+
+            <div class="preview-container" id="preview-container">
+                <img id="image-preview" class="preview-thumbnail" alt="Selected Preview">
+                <div class="file-info" id="file-info"></div>
+            </div>
+
+            <input type="file" id="file-input" accept="image/*">
+        </div>
+
+        <div class="controls">
+            <button class="btn" id="convert-btn" disabled>変換開始</button>
+        </div>
+
+        <div class="progress-bar" id="progress-bar">
+            <div class="progress-fill" id="progress-fill"></div>
+        </div>
+        <div class="status-text" id="status-text"></div>
+    </div>
+
+    <div class="card" id="preview-section">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+            <h2>変換結果 (6面)</h2>
+            <button class="btn" id="download-all-btn" style="width: auto; padding: 0.5rem 1rem; font-size: 0.9rem;">全画像を保存</button>
+        </div>
+        <div class="results-grid" id="results-grid"></div>
+    </div>
+</div>
+
+<script>
+const FACE_NAMES = [
+    { key: "px", label: "px (右 / Positive X)" },
+    { key: "nx", label: "nx (左 / Negative X)" },
+    { key: "py", label: "py (上 / Positive Y)" },
+    { key: "ny", label: "ny (下 / Negative Y)" },
+    { key: "pz", label: "pz (前 / Positive Z)" },
+    { key: "nz", label: "nz (後 / Negative Z)" }
+];
+
+const dropZone = document.getElementById('drop-zone');
+const dropPrompt = document.getElementById('drop-prompt');
+const previewContainer = document.getElementById('preview-container');
+const imagePreview = document.getElementById('image-preview');
+const fileInfo = document.getElementById('file-info');
+const fileInput = document.getElementById('file-input');
+const convertBtn = document.getElementById('convert-btn');
+const progressBar = document.getElementById('progress-bar');
+const progressFill = document.getElementById('progress-fill');
+const statusText = document.getElementById('status-text');
+const previewSection = document.getElementById('preview-section');
+const resultsGrid = document.getElementById('results-grid');
+const downloadAllBtn = document.getElementById('download-all-btn');
+
+let loadedImage = null;
+let calculatedFaceSize = 1024;
+
+// ファイル選択関連イベント
+dropZone.addEventListener('click', () => fileInput.click());
+dropZone.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    dropZone.classList.add('dragover');
+});
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+dropZone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dropZone.classList.remove('dragover');
+    if (e.dataTransfer.files.length) {
+        handleFile(e.dataTransfer.files[0]);
+    }
+});
+fileInput.addEventListener('change', (e) => {
+    if (e.target.files.length) {
+        handleFile(e.target.files[0]);
+    }
+});
+
+function handleFile(file) {
+    if (!file.type.startsWith('image/')) {
+        alert('画像ファイルを選択してください。');
+        return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = (e) => {
+        const img = new Image();
+        img.onload = () => {
+            loadedImage = img;
+            
+            // 自動で1面の解像度を決定 (元画像幅の 1/4)
+            calculatedFaceSize = Math.floor(img.width / 4);
+
+            // 画面の UI 表示を更新 (視覚的フィードバック)
+            dropPrompt.style.display = 'none';
+            previewContainer.style.display = 'flex';
+            imagePreview.src = e.target.result;
+            fileInfo.innerHTML = `<strong>${file.name}</strong><span>元サイズ: ${img.width} x ${img.height} px → 変換後: ${calculatedFaceSize} x ${calculatedFaceSize} px / 面</span>`;
+
+            convertBtn.disabled = false;
+            statusText.textContent = `画像を読み込みました。変換準備完了です。`;
+        };
+        img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+}
+
+// 変換処理
+convertBtn.addEventListener('click', async () => {
+    if (!loadedImage) return;
+
+    convertBtn.disabled = true;
+    progressBar.style.display = 'block';
+    progressFill.style.width = '0%';
+    previewSection.style.display = 'block';
+    resultsGrid.innerHTML = '';
+
+    // ソース画像をCanvasに描画してImageDataを取得
+    const srcCanvas = document.createElement('canvas');
+    srcCanvas.width = loadedImage.width;
+    srcCanvas.height = loadedImage.height;
+    const srcCtx = srcCanvas.getContext('2d');
+    srcCtx.drawImage(loadedImage, 0, 0);
+    const srcData = srcCtx.getImageData(0, 0, loadedImage.width, loadedImage.height);
+
+    const faceCanvases = [];
+
+    for (let faceIdx = 0; faceIdx < 6; faceIdx++) {
+        statusText.textContent = `${FACE_NAMES[faceIdx].key} 面を処理中... (${faceIdx + 1}/6)`;
+        progressFill.style.width = `${((faceIdx) / 6) * 100}%`;
+        
+        // UI描画更新のため短いウェイト
+        await new Promise(resolve => setTimeout(resolve, 20));
+
+        const faceCanvas = generateCubeFace(srcData, faceIdx, calculatedFaceSize);
+        faceCanvases.push({ name: FACE_NAMES[faceIdx].key, canvas: faceCanvas });
+
+        // DOMに追加
+        renderFaceCard(FACE_NAMES[faceIdx], faceCanvas);
+    }
+
+    progressFill.style.width = '100%';
+    statusText.textContent = 'すべての処理が完了しました！';
+    convertBtn.disabled = false;
+
+    // 一括保存ボタンの設定
+    downloadAllBtn.onclick = () => {
+        faceCanvases.forEach(({ name, canvas }) => {
+            downloadCanvas(canvas, `${name}.png`);
+        });
+    };
+});
+
+function generateCubeFace(srcData, faceIdx, faceSize) {
+    const inW = srcData.width;
+    const inH = srcData.height;
+    const srcPixels = srcData.data;
+
+    const outCanvas = document.createElement('canvas');
+    outCanvas.width = faceSize;
+    outCanvas.height = faceSize;
+    const outCtx = outCanvas.getContext('2d');
+    const outImageData = outCtx.createImageData(faceSize, faceSize);
+    const outPixels = outImageData.data;
+
+    for (let y = 0; y < faceSize; y++) {
+        const yv = -1 + 2 * (y / (faceSize - 1));
+        for (let x = 0; x < faceSize; x++) {
+            const xv = -1 + 2 * (x / (faceSize - 1));
+
+            let vx, vy, vz;
+
+            if (faceIdx === 0) {       // px (右)
+                vx = 1; vy = -yv; vz = -xv;
+            } else if (faceIdx === 1) { // nx (左)
+                vx = -1; vy = -yv; vz = xv;
+            } else if (faceIdx === 2) { // py (上)
+                vx = xv; vy = 1; vz = yv;
+            } else if (faceIdx === 3) { // ny (下)
+                vx = xv; vy = -1; vz = -yv;
+            } else if (faceIdx === 4) { // pz (前)
+                vx = xv; vy = -yv; vz = 1;
+            } else if (faceIdx === 5) { // nz (後)
+                vx = -xv; vy = -yv; vz = -1;
+            }
+
+            const norm = Math.sqrt(vx * vx + vy * vy + vz * vz);
+            vx /= norm;
+            vy /= norm;
+            vz /= norm;
+
+            const theta = Math.atan2(vx, vz);
+            const phi = Math.asin(vy);
+
+            let u = (theta + Math.PI) / (2 * Math.PI) * (inW - 1);
+            let v = (Math.PI / 2 - phi) / Math.PI * (inH - 1);
+
+            const uIdx = Math.min(Math.max(Math.floor(u), 0), inW - 1);
+            const vIdx = Math.min(Math.max(Math.floor(v), 0), inH - 1);
+
+            const srcPos = (vIdx * inW + uIdx) * 4;
+            const outPos = (y * faceSize + x) * 4;
+
+            outPixels[outPos]     = srcPixels[srcPos];     // R
+            outPixels[outPos + 1] = srcPixels[srcPos + 1]; // G
+            outPixels[outPos + 2] = srcPixels[srcPos + 2]; // B
+            outPixels[outPos + 3] = 255;                  // A
+        }
+    }
+
+    outCtx.putImageData(outImageData, 0, 0);
+    return outCanvas;
+}
+
+function renderFaceCard(faceInfo, canvas) {
+    const card = document.createElement('div');
+    card.className = 'face-card';
+
+    const info = document.createElement('div');
+    info.className = 'face-info';
+    info.innerHTML = `<span class="face-title">${faceInfo.label}</span>`;
+
+    const downloadBtn = document.createElement('button');
+    downloadBtn.className = 'download-btn';
+    downloadBtn.textContent = 'ダウンロード';
+    downloadBtn.onclick = () => downloadCanvas(canvas, `${faceInfo.key}.png`);
+
+    info.appendChild(downloadBtn);
+    card.appendChild(canvas);
+    card.appendChild(info);
+
+    resultsGrid.appendChild(card);
+}
+
+function downloadCanvas(canvas, fileName) {
+    const link = document.createElement('a');
+    link.download = fileName;
+    link.href = canvas.toDataURL('image/png');
+    link.click();
+}
+</script>
+
+</body>
+</html>
