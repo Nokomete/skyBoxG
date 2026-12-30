@@ -1,5 +1,4 @@
 # skyBoxG
 スカイボックスを作成します
-↓
-site
+↓ <br>
 https://nokomete.github.io/skyBoxG/
